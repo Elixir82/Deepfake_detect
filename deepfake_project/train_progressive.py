@@ -22,11 +22,18 @@ def set_seed(seed=42):
 
 def get_dataset_splits(datasets_config, val_split=0.2):
     """Create train/val splits that maintain dataset proportions"""
-    full_dataset = CombinedDeepfakeDataset(datasets_config, num_frames=5)
     
-    # Group indices by dataset
+    # --- THE FIX: Separate Augmented and Pristine Datasets ---
+    print("🔄 Initializing Augmented Training Set...")
+    full_train_dataset = CombinedDeepfakeDataset(datasets_config, num_frames=5, is_training=True)
+    
+    print("🔄 Initializing Pristine Validation Set...")
+    full_val_dataset = CombinedDeepfakeDataset(datasets_config, num_frames=5, is_training=False)
+    # ---------------------------------------------------------
+    
+    # Group indices by dataset (we can use either one as a reference since they hold the same files)
     dataset_indices = defaultdict(list)
-    for idx, (_, _, _, dataset_name) in enumerate(full_dataset.samples):
+    for idx, (_, _, _, dataset_name) in enumerate(full_val_dataset.samples):
         dataset_indices[dataset_name].append(idx)
     
     train_indices = []
@@ -45,11 +52,11 @@ def get_dataset_splits(datasets_config, val_split=0.2):
         
         print(f"  {dataset_name}: {n_total} total, {n_total - n_val} train, {n_val} val")
     
-    # Create subset datasets
-    train_dataset = Subset(full_dataset, train_indices)
-    val_dataset = Subset(full_dataset, val_indices)
+    # Map the training subset to the AUGMENTED dataset, and validation to the PRISTINE dataset
+    train_dataset = Subset(full_train_dataset, train_indices)
+    val_dataset = Subset(full_val_dataset, val_indices)
     
-    return train_dataset, val_dataset, full_dataset
+    return train_dataset, val_dataset, full_val_dataset
 
 def train_epoch(model, train_loader, criterion, optimizer, epoch_desc):
     """Train for one epoch"""
@@ -265,7 +272,7 @@ def main():
     total_params = len(list(model.parameters()))
     # Freeze the first 75% of the network. You can adjust this ratio (e.g., 0.7 or 0.8) 
     # depending on how much of the network you want to lock down.
-    freeze_until = int(total_params * 0.50) 
+    freeze_until = int(total_params * 0.0) 
 
     for i, param in enumerate(model.parameters()):
         if i < freeze_until:
@@ -283,7 +290,7 @@ def main():
     # This prevents PyTorch from throwing an error about optimizing frozen layers
     optimizer = torch.optim.Adam(
         filter(lambda p: p.requires_grad, model.parameters()), 
-        lr=5e-5, 
+        lr=1e-5, 
         weight_decay=1e-5
     )
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='max', factor=0.5, patience=1)
